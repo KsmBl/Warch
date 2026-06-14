@@ -1,4 +1,4 @@
-"""Entry point: `python -m archforge`."""
+"""Entry point: `python -m warch`."""
 from __future__ import annotations
 
 import sys
@@ -6,13 +6,12 @@ import sys
 import gi
 
 gi.require_version("Gtk", "4.0")
-gi.require_version("Adw", "1")
 
-from .app import ArchForge  # noqa: E402
+from .app import Warch  # noqa: E402
 
 
 def main() -> int:
-    app = ArchForge()
+    app = Warch()
     return app.run(sys.argv)
 
 

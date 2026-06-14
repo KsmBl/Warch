@@ -1,7 +1,7 @@
-"""The Adw.Application wiring the picker to the main window."""
+"""The Gtk.Application wiring the picker to the main window."""
 from __future__ import annotations
 
-from gi.repository import Adw
+from gi.repository import Gtk
 
 from . import __app_id__, config
 from .picker import ProjectPicker
@@ -9,7 +9,7 @@ from .project import Project
 from .window import MainWindow
 
 
-class ArchForge(Adw.Application):
+class Warch(Gtk.Application):
     def __init__(self):
         super().__init__(application_id=__app_id__)
         self.picker: ProjectPicker | None = None

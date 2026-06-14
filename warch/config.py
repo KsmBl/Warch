@@ -1,16 +1,20 @@
-"""Global ArchForge configuration: workspace location + registered projects."""
+"""Global Warch configuration: workspace location + registered projects."""
 from __future__ import annotations
 
 import json
 import os
 from pathlib import Path
 
-APP = "archforge"
+APP = "warch"
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / APP
 CONFIG_FILE = CONFIG_DIR / "config.json"
-DEFAULT_WORKSPACE = Path.home() / "Projects" / "iso-projects"
 
-MANIFEST_NAME = "archforge.json"
+# Projects live in a "projects/" folder inside the Warch checkout itself
+# (this file is .../Warch/warch/config.py, so two parents up is the Warch dir).
+APP_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_WORKSPACE = APP_ROOT / "projects"
+
+MANIFEST_NAME = "warch.json"
 
 
 def load() -> dict:
