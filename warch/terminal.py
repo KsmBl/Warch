@@ -61,6 +61,7 @@ class TerminalView(Gtk.Box):
     def __init__(self):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.term = None
+        self._exit_handler = 0
         if HAVE_VTE:
             self.term = Vte.Terminal()
             self.term.set_vexpand(True)
@@ -89,9 +90,20 @@ class TerminalView(Gtk.Box):
             box.append(lbl)
             self.append(box)
 
-    def run(self, argv: list[str], cwd: str | None = None) -> bool:
-        """Run argv in the embedded terminal, or externally as a fallback."""
+    def run(self, argv: list[str], cwd: str | None = None,
+            on_exit=None) -> bool:
+        """Run argv in the embedded terminal, or externally as a fallback.
+
+        on_exit (if given) fires when the embedded child exits. With an external
+        terminal there is no exit signal, so it won't fire in that case.
+        """
         if HAVE_VTE and self.term is not None:
+            if self._exit_handler:
+                self.term.disconnect(self._exit_handler)
+                self._exit_handler = 0
+            if on_exit is not None:
+                self._exit_handler = self.term.connect(
+                    "child-exited", lambda *_: on_exit())
             envv = [f"{k}={v}" for k, v in os.environ.items()]
             self.term.spawn_async(
                 Vte.PtyFlags.DEFAULT,
