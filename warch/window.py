@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from gi.repository import Adw, Gtk
+from gi.repository import Gdk, Gtk
 
 from .pages import (
     BuildPage,
+    DesktopPage,
     FilesPage,
-    GitPage,
     PackagesPage,
     SettingsPage,
     ShellPage,
@@ -16,56 +16,93 @@ from .pages import (
 from .project import Project
 
 
-class MainWindow(Adw.ApplicationWindow):
+class MainWindow(Gtk.ApplicationWindow):
     def __init__(self, app, project: Project, on_switch: Callable[[], None]):
         super().__init__(application=app)
         self.project = project
-        self.set_title(f"ArchForge — {project.name}")
+        self.set_title(f"Warch — {project.name}")
         self.set_default_size(1040, 720)
 
-        toolbar = Adw.ToolbarView()
-        header = Adw.HeaderBar()
+        notebook = Gtk.Notebook()
+        notebook.set_scrollable(True)
+        self.notebook = notebook
 
+        self.build_page = BuildPage(project)
+        self.files_page = FilesPage(project)
+        self.shell_page = ShellPage(project)
+        pages = [
+            ("Packages", "system-software-install-symbolic", PackagesPage(project)),
+            ("Desktop", "video-display-symbolic", DesktopPage(project)),
+            ("Files", "folder-symbolic", self.files_page),
+            ("Shell", "utilities-terminal-symbolic", self.shell_page),
+            ("Build", "media-optical-symbolic", self.build_page),
+            ("Settings", "emblem-system-symbolic", SettingsPage(project)),
+        ]
+        for title, icon, widget in pages:
+            notebook.append_page(widget, self._tab_label(title, icon))
+
+        # refresh build/git views when their tab is shown
+        notebook.connect("switch-page", self._on_switch_page)
+
+        # "Projects" button lives at the end of the tab bar.
         switch_btn = Gtk.Button(label="Projects")
         switch_btn.set_tooltip_text("Switch project")
         switch_btn.connect("clicked", lambda *_: on_switch())
-        header.pack_start(switch_btn)
+        notebook.set_action_widget(switch_btn, Gtk.PackType.END)
 
-        self.stack = Adw.ViewStack()
-        self.build_page = BuildPage(project)
-        self.git_page = GitPage(project)
-        pages = [
-            ("packages", "Packages", "system-software-install-symbolic", PackagesPage(project)),
-            ("files", "Files", "folder-symbolic", FilesPage(project)),
-            ("shell", "Shell", "utilities-terminal-symbolic", ShellPage(project)),
-            ("build", "Build", "media-optical-symbolic", self.build_page),
-            ("git", "Git", "emblem-shared-symbolic", self.git_page),
-            ("settings", "Settings", "emblem-system-symbolic", SettingsPage(project)),
-        ]
-        for name, title, icon, widget in pages:
-            page = self.stack.add_titled(widget, name, title)
-            page.set_icon_name(icon)
+        # Tab / Shift+Tab cycle through the top tabs. Capture phase so we get the
+        # key before the focused widget consumes it for focus traversal.
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self._on_key)
+        self.add_controller(keys)
 
-        # refresh build/git views when their tab is shown
-        self.stack.connect("notify::visible-child-name", self._on_tab_changed)
+        self.set_child(notebook)
 
-        switcher = Adw.ViewSwitcher()
-        switcher.set_stack(self.stack)
-        switcher.set_policy(Adw.ViewSwitcherPolicy.WIDE)
-        header.set_title_widget(switcher)
+    def _on_key(self, _ctrl, keyval, _keycode, state) -> bool:
+        # Shift+Tab arrives as ISO_Left_Tab; plain Tab is Tab. Ignore when a
+        # modifier other than Shift is held (e.g. Ctrl+Tab) so we don't clash.
+        mods = state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK)
+        if mods:
+            return False
+        if keyval == Gdk.KEY_Tab:
+            forward = True
+        elif keyval == Gdk.KEY_ISO_Left_Tab:
+            forward = False
+        else:
+            return False
+        # Don't hijack Tab from the embedded terminal — let the shell use it
+        # (completion). Only kicks in when the terminal actually has focus.
+        if self._focus_in_terminal():
+            return False
+        n = self.notebook.get_n_pages()
+        if n:
+            cur = self.notebook.get_current_page()
+            self.notebook.set_current_page((cur + (1 if forward else -1)) % n)
+        return True
 
-        toolbar.add_top_bar(header)
-        toolbar.set_content(self.stack)
+    def _focus_in_terminal(self) -> bool:
+        """True when keyboard focus is the embedded VTE terminal (or inside it)."""
+        term = getattr(self.shell_page.terminal, "term", None)
+        if term is None:
+            return False
+        widget = self.get_focus()
+        while widget is not None:
+            if widget is term:
+                return True
+            widget = widget.get_parent()
+        return False
 
-        switcher_bar = Adw.ViewSwitcherBar()
-        switcher_bar.set_stack(self.stack)
-        toolbar.add_bottom_bar(switcher_bar)
+    @staticmethod
+    def _tab_label(title: str, icon: str) -> Gtk.Box:
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        box.append(Gtk.Image.new_from_icon_name(icon))
+        box.append(Gtk.Label(label=title))
+        return box
 
-        self.set_content(toolbar)
-
-    def _on_tab_changed(self, *_):
-        name = self.stack.get_visible_child_name()
-        if name == "build":
+    def _on_switch_page(self, _notebook, page, _index):
+        if page is self.build_page:
             self.build_page.refresh()
-        elif name == "git":
-            self.git_page.refresh()
+        elif page is self.files_page:
+            # Re-read the airootfs tree so external changes (or other tabs) show.
+            self.files_page.reload()
