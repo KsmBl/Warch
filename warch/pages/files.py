@@ -92,6 +92,10 @@ class FilesPage(Gtk.Box):
         self._reload()
 
     # ---- tree ----------------------------------------------------------
+    def reload(self) -> None:
+        """Re-read the airootfs tree from disk (used on tab entry / refresh)."""
+        self._reload()
+
     def _reload(self) -> None:
         self.store.clear()
         root = self.project.airootfs
